@@ -2,3 +2,8 @@
 __pycache__/
 *.py[cod]
 *$py.class
+
+# whisper_cpp build artifacts and large model files
+whisper_cpp/build/
+whisper_cpp/models/ggml-*.bin
+whisper_cpp/models/silero_vad*.bin
