@@ -1,4 +1,5 @@
 import importlib.util
+import gc
 import os
 import subprocess
 import sys
@@ -146,20 +147,42 @@ class SpeechToTextTranscriber:
         self.torch = runtime["torch"]
         self.wavfile = runtime["wavfile"]
 
-        print(f"Loading Parakeet model: {MODEL_NAME}")
-        print(f"HF_HOME: {os.environ.get('HF_HOME')}")
-        print(f"NEMO_CACHE_DIR: {os.environ.get('NEMO_CACHE_DIR')}")
-
-        self.model = runtime["ASRModel"].from_pretrained(MODEL_NAME)
         self.device = "cuda" if self.torch.cuda.is_available() else "cpu"
-        self.model = self.model.to(self.device)
-        self.model.eval()
-        print(f"Model loaded successfully on {self.device}.")
+        self.model = None
 
         self.recording = False
         self.audio_data = []
         self.sample_rate = 16000
         self.wav_filename = SCRIPT_DIR / "latest_recording.wav"
+
+        print("Parakeet model will load only when transcribing a recorded WAV.")
+        print(f"Target model: {MODEL_NAME}")
+        print(f"Target device: {self.device}")
+        print(f"HF_HOME: {os.environ.get('HF_HOME')}")
+        print(f"NEMO_CACHE_DIR: {os.environ.get('NEMO_CACHE_DIR')}")
+
+    def load_model(self):
+        print(f"Loading Parakeet model: {MODEL_NAME}")
+        model = self.runtime["ASRModel"].from_pretrained(MODEL_NAME)
+        model = model.to(self.device)
+        model.eval()
+        print(f"Model loaded successfully on {self.device}.")
+        return model
+
+    def release_model(self, model):
+        try:
+            if model is not None:
+                model.to("cpu")
+        except Exception as exc:
+            print(f"Warning: model CPU release failed: {exc}")
+
+        del model
+        self.model = None
+        gc.collect()
+
+        if self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
+            print("Released Parakeet model and cleared CUDA cache.")
 
     def record_audio(self):
         self.recording = True
@@ -208,6 +231,7 @@ class SpeechToTextTranscriber:
             self.wavfile.write(str(self.wav_filename), self.sample_rate, audio_data)
             print(f"Saved audio to {self.wav_filename}")
 
+            self.model = self.load_model()
             with self.torch.inference_mode():
                 result = self.model.transcribe([str(self.wav_filename)], batch_size=1)
 
@@ -215,6 +239,9 @@ class SpeechToTextTranscriber:
         except Exception as exc:
             print(f"Error during transcription: {exc}")
             return ""
+        finally:
+            if self.model is not None:
+                self.release_model(self.model)
 
 
 def main():
