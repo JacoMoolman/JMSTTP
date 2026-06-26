@@ -1,2 +1,4 @@
 @echo off
-python -u "G:\Projects\JMSTTP\speech_to_text.py"
+set "SCRIPT_DIR=%~dp0"
+cd /d "%SCRIPT_DIR%"
+python -u "%SCRIPT_DIR%speech_to_text.py"
